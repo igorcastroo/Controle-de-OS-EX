@@ -33,9 +33,27 @@ export function createDailyFeature({ state, elements, services, actions }) {
   }
 
   function changeDailyDate(dayOffset) {
+    const hasContent = (date, period) => {
+      const entries = getDailyEntriesFor(state.dailyEntries, date, period);
+      const memo = entries.find((entry) => entry.type === "memo");
+      return (memo ? [memo] : entries).some((entry) => (
+        entry.text.trim() || getEntryTicketIds(entry).length
+      ));
+    };
+    const goingBack = dayOffset < 0;
+    const nextPeriod = goingBack ? "morning" : "afternoon";
+    if (state.dailyPeriod !== nextPeriod && hasContent(state.dailyDate, nextPeriod)) {
+      state.dailyPeriod = nextPeriod;
+      renderDailyView();
+      return;
+    }
+
     const [year, month, day] = state.dailyDate.split("-").map(Number);
     const date = new Date(year, month - 1, day + dayOffset, 12, 0, 0, 0);
     state.dailyDate = toDateInputValue(date);
+    state.dailyPeriod = goingBack
+      ? (hasContent(state.dailyDate, "afternoon") ? "afternoon" : "morning")
+      : (hasContent(state.dailyDate, "morning") || !hasContent(state.dailyDate, "afternoon") ? "morning" : "afternoon");
     renderDailyView();
   }
 

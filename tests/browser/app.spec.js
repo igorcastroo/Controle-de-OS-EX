@@ -138,6 +138,95 @@ test("coluna personalizada preserva cards e aparece no formulário", async ({ pa
   await expect(page.locator("#statusInput option").last()).toHaveText("Validação");
 });
 
+test("setas do Diário percorrem os períodos com conteúdo e pulam períodos vazios", async ({ page }) => {
+  await login(page);
+  await page.locator("#importButton").click();
+  await page.locator("#importText").fill(`CONTROLE-OS-TXT-V1\n${JSON.stringify({
+    tickets: [],
+    dailyEntries: [
+      { id: "19-m", date: "2026-11-19", period: "morning", type: "memo", text: "Manhã 19" },
+      { id: "19-t", date: "2026-11-19", period: "afternoon", type: "memo", text: "Tarde 19" },
+      { id: "18-m", date: "2026-11-18", period: "morning", text: "Manhã 18" },
+      { id: "18-t-old", date: "2026-11-18", period: "afternoon", text: "Atividade substituída" },
+      { id: "18-t", date: "2026-11-18", period: "afternoon", type: "memo", text: "" },
+      { id: "17-t", date: "2026-11-17", period: "afternoon", type: "memo", text: "", ticketIds: ["os-vinculada"] },
+    ],
+  })}`);
+  await page.locator('#importForm button[type="submit"]').click();
+  await page.locator("#dailyViewButton").click();
+  await page.locator("#dailyDateInput").fill("2026-11-20");
+  await page.locator('[data-daily-period="morning"]').click();
+
+  const expectPeriod = async (date, period, text) => {
+    await expect(page.locator("#dailyDateInput")).toHaveValue(date);
+    await expect(page.locator(`[data-daily-period="${period}"]`)).toHaveClass("active");
+    if (text !== undefined) await expect(page.locator("#dailyTextInput")).toHaveValue(text);
+  };
+  for (const [date, period, text] of [
+    ["2026-11-19", "afternoon", "Tarde 19"],
+    ["2026-11-19", "morning", "Manhã 19"],
+    ["2026-11-18", "morning"],
+    ["2026-11-17", "afternoon", ""],
+    ["2026-11-16", "morning", ""],
+  ]) {
+    await page.locator("#dailyPreviousButton").click();
+    await expectPeriod(date, period, text);
+  }
+  for (const [date, period] of [
+    ["2026-11-17", "afternoon"],
+    ["2026-11-18", "morning"],
+    ["2026-11-19", "morning"],
+    ["2026-11-19", "afternoon"],
+    ["2026-11-20", "morning"],
+  ]) {
+    await page.locator("#dailyNextButton").click();
+    await expectPeriod(date, period);
+  }
+  await page.locator("#dailyDateInput").fill("2027-01-01");
+  await page.locator("#dailyPreviousButton").click();
+  await expectPeriod("2026-12-31", "morning", "");
+  await page.locator("#dailyNextButton").click();
+  await expectPeriod("2027-01-01", "morning", "");
+});
+
+test("lista longa de OS citadas não estica o painel de anotações", async ({ page }) => {
+  await page.setViewportSize({ width: 1287, height: 900 });
+  await login(page);
+  const tickets = Array.from({ length: 15 }, (_, index) => ({
+    id: `os-${index}`, number: `2026.1119.1234.${index}`,
+    title: "Descrição detalhada do atendimento com informações sobre o problema e os próximos passos. ".repeat(3),
+    status: "pendente", priority: "Normal", note: "", createdAt: "2026-11-19T15:00:00Z",
+  }));
+  await page.locator("#importButton").click();
+  await page.locator("#importText").fill(`CONTROLE-OS-TXT-V1\n${JSON.stringify({
+    tickets,
+    dailyEntries: [{
+      id: "memo", date: "2026-11-19", period: "afternoon", type: "memo",
+      text: "Anotação do período", ticketIds: tickets.map((ticket) => ticket.id),
+    }],
+  })}`);
+  await page.locator('#importForm button[type="submit"]').click();
+  await page.locator("#dailyViewButton").click();
+  await page.locator("#dailyDateInput").fill("2026-11-19");
+  await page.locator('[data-daily-period="afternoon"]').click();
+  await expect(page.locator(".daily-linked-ticket")).toHaveCount(15);
+  const panel = page.locator(".daily-layout > section");
+  const bounds = await panel.boundingBox();
+  const head = await panel.locator(".daily-panel-head").boundingBox();
+  const form = await page.locator("#dailyEntryForm").boundingBox();
+  const linked = await page.locator(".daily-linked-panel").boundingBox();
+  expect(head.y - bounds.y).toBeLessThan(25);
+  expect(form.y - (head.y + head.height)).toBeLessThan(25);
+  expect(bounds.height).toBeLessThan(linked.height);
+  await page.locator("#themeButton").click();
+  await panel.screenshot({ path: "test-results/diario-sem-espaco.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobilePanel = await panel.boundingBox();
+  const mobileLinked = await page.locator(".daily-linked-panel").boundingBox();
+  expect(mobileLinked.y).toBeGreaterThanOrEqual(mobilePanel.y + mobilePanel.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test("exportação e importação TXT recuperam OS, diário e configuração", async ({ page }) => {
   await login(page);
   await createTicket(page);

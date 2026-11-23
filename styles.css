@@ -274,11 +274,12 @@ main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(230px, 0.32fr);
   gap: 14px;
-  align-items: stretch;
+  align-items: start;
 }
 
 .daily-panel {
   display: grid;
+  align-content: start;
   gap: 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
